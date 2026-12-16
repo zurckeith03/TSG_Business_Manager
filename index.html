@@ -1041,12 +1041,8 @@ table.qb-info-table td[data-empty="true"]::before{content:attr(data-ph);color:va
         <div class="qb-inc-row" id="qb-inv-inc4"><span class="i-label">Delivery / Logistics</span><span>Included</span><button class="qb-inc-toggle qb-no-print" onclick="qbToggleInc(this)">Hide</button></div>
         <div class="qb-totals-row qb-grand"><span class="qb-t-label">Total Due</span><span class="qb-t-value" id="qb-inv-total">&#8369;0.00</span></div>
         <div class="qb-deposit-box">
-          <span class="qb-deposit-label">Downpayment
-            <select class="qb-no-print" onchange="qbRecalcInv()" id="qb-inv-dpct" style="margin-left:6px;border:none;background:transparent;color:var(--accent);font-size:11px;cursor:pointer">
-              <option value="50">50%</option><option value="30">30%</option><option value="100">Full</option>
-            </select>
-          </span>
-          <span class="qb-deposit-value" id="qb-inv-deposit">&#8369;0.00</span>
+          <span class="qb-deposit-label">Downpayment</span>
+          <span class="qb-deposit-value" id="qb-inv-deposit" contenteditable="false" data-ph="0.00" onfocus="qbDepositFocus(this)" oninput="qbDepositEdited()" onblur="qbFormatDeposit()">&#8369;0.00</span>
         </div>
       </div>
     </div>
@@ -1302,13 +1298,13 @@ table.qb-info-table td[data-empty="true"]::before{content:attr(data-ph);color:va
 <div class="qb-modal-overlay" id="qb-img-modal">
   <div class="qb-modal-box" style="max-width:900px;padding:26px 28px 22px;max-height:94vh;overflow:auto">
     <div class="qb-modal-title">Invoice Image</div>
-    <div class="qb-modal-body" style="margin-bottom:12px">Half A4 layout (210 &times; 148.5 mm). Prints on the top half of an A4 sheet &mdash; cut along the dashed line.</div>
+    <div class="qb-modal-body" style="margin-bottom:12px">Default size is half of A4 (210 &times; 148.5 mm). With many items the invoice gets taller so the text stays full size &mdash; cut along the dashed line after printing.</div>
     <div id="qb-img-status">Generating image&hellip;</div>
     <img id="qb-img-preview" class="qb-img-preview" alt="Invoice preview" style="display:none"/>
     <div class="qb-modal-actions" style="margin-top:18px">
       <button class="qb-modal-btn qb-secondary" onclick="qbCloseInvoiceImage()">Close</button>
       <button class="qb-modal-btn qb-secondary" id="qb-img-dl" disabled onclick="qbDownloadInvoiceImage()">Download PNG</button>
-      <button class="qb-modal-btn qb-primary" id="qb-img-print" disabled onclick="qbPrintInvoiceImage()">Print Half A4</button>
+      <button class="qb-modal-btn qb-primary" id="qb-img-print" disabled onclick="qbPrintInvoiceImage()">Print (A4)</button>
     </div>
   </div>
 </div>
@@ -4115,10 +4111,25 @@ function qbRecalcInv(){
     const q=parseFloat(tr.querySelector('.qty')?.textContent.replace(/[^\d.]/g,''))||0;
     tr.querySelector('.amount').innerHTML=qbFmt(p*q);sub+=p*q;
   });
-  const pct=parseFloat(document.getElementById('qb-inv-dpct').value)/100;
   document.getElementById('qb-inv-subtotal').innerHTML=qbFmt(sub);
   document.getElementById('qb-inv-total').innerHTML=qbFmt(sub);
-  document.getElementById('qb-inv-deposit').innerHTML=qbFmt(sub*pct);
+  // Downpayment is a typed amount. Until someone edits it, it simply suggests
+  // half of the total; once edited, the typed amount is kept as-is.
+  if(!qbDepositManual) document.getElementById('qb-inv-deposit').innerHTML=qbFmt(sub*0.5);
+}
+
+let qbDepositManual=false;
+function qbDepositEdited(){ qbDepositManual=true; }
+// Clicking into the amount selects it all, so typing a new amount replaces the old one.
+function qbDepositFocus(el){
+  if(el.getAttribute('contenteditable')!=='true') return;
+  setTimeout(()=>{ const r=document.createRange(); r.selectNodeContents(el); const sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(r); },0);
+}
+function qbFormatDeposit(){
+  if(!qbDepositManual) return;
+  const el=document.getElementById('qb-inv-deposit');
+  const v=parseFloat(el.textContent.replace(/[^\d.]/g,''))||0;
+  el.innerHTML=qbFmt(v);
 }
 
 function qbRecalcQuot(){
@@ -4194,7 +4205,6 @@ function qbCollectInvoiceData(){
   const lines=(d,skipEvent)=>[...(d?d.children:[])].map(txt).filter(t=>t && !/:\s*$/.test(t) && !(skipEvent&&/^Event:/i.test(t)));
   const refs=card.querySelectorAll('.qb-date-chip-value');
   const ev=card.querySelectorAll('.qb-event-cell-value');
-  const dsel=document.getElementById('qb-inv-dpct');
   const val=id=>document.getElementById(id)?.value||'';
   const eventBits=[txt(ev[0]),txt(ev[1]),txt(ev[2])].filter(Boolean);
   return {
@@ -4212,7 +4222,7 @@ function qbCollectInvoiceData(){
     included:[...card.querySelectorAll('.qb-totals-inner .qb-inc-row')].filter(r=>!r.classList.contains('qb-row-hidden')).map(r=>txt(r.querySelector('.i-label'))),
     subtotal:txt(document.getElementById('qb-inv-subtotal')),
     total:txt(document.getElementById('qb-inv-total')),
-    depLabel:'Downpayment '+(dsel?dsel.options[dsel.selectedIndex].text:''),
+    depLabel:'Downpayment',
     deposit:txt(document.getElementById('qb-inv-deposit')),
     footer:txt(card.querySelector('.qb-footer-note'))
   };
@@ -4231,19 +4241,20 @@ function qbInvoiceImageHtml(d,logo){
   return `<style>
 .qbi,.qbi *{box-sizing:border-box;margin:0;padding:0}
 .qbi{width:794px;background:#fff;color:#1A1A2E;font-family:'DM Sans',Arial,sans-serif;font-size:calc(var(--k,1)*11px);line-height:1.35;display:flex;flex-direction:column;overflow:hidden}
-.qbi-head{background:#1A1A2E;padding:1.2em 2.6em;display:flex;justify-content:space-between;align-items:center}
+.qbi-head{background:#1A1A2E;padding:.95em 2.6em;display:flex;justify-content:space-between;align-items:center}
 .qbi-pill{display:inline-block;background:#fff;border-radius:999px;padding:.5em 1.4em}
-.qbi-pill img{display:block;height:2.4em;width:auto}
+.qbi-pill img{display:block;height:2.2em;width:auto}
 .qbi-word{font-family:'Cormorant Garamond',Georgia,serif;font-size:2.2em;color:#fff;letter-spacing:.04em;line-height:1}
 .qbi-word b{font-weight:700}
 .qbi-word i{font-style:italic;color:#C9A84C;font-weight:400}
 .qbi-meta{text-align:right}
-.qbi-inv{font-family:'Cormorant Garamond',Georgia,serif;font-size:2.3em;font-weight:300;color:#fff;letter-spacing:.06em;line-height:1}
-.qbi-no{font-size:.95em;color:#BBB;margin-top:.4em;letter-spacing:.1em}
-.qbi-status{display:inline-block;margin-top:.5em;background:#E94560;color:#fff;font-size:.78em;font-weight:500;letter-spacing:.16em;text-transform:uppercase;padding:.3em .9em}
+.qbi-inv{font-family:'Cormorant Garamond',Georgia,serif;font-size:2.1em;font-weight:300;color:#fff;letter-spacing:.06em;line-height:1}
+.qbi-nr{display:flex;justify-content:flex-end;align-items:center;gap:.9em;margin-top:.45em}
+.qbi-no{font-size:.95em;color:#BBB;letter-spacing:.1em}
+.qbi-status{display:inline-block;background:#E94560;color:#fff;font-size:.78em;font-weight:500;letter-spacing:.16em;text-transform:uppercase;padding:.3em .9em}
 .qbi-stripe{height:4px;background:linear-gradient(90deg,#E94560 0%,#C9A84C 100%)}
 .qbi-body{flex:1;display:flex;flex-direction:column;padding:1.1em 2.6em 0}
-.qbi-top{display:grid;grid-template-columns:1.2fr 1fr .85fr;gap:2em;margin-bottom:1em}
+.qbi-top{display:grid;grid-template-columns:1.2fr 1fr .85fr;gap:2em;margin-bottom:.85em}
 .qbi-tag{font-size:.75em;letter-spacing:.2em;text-transform:uppercase;color:#E94560;margin-bottom:.35em}
 .qbi-name{font-family:'Cormorant Garamond',Georgia,serif;font-size:1.5em;line-height:1.1;margin-bottom:.25em}
 .qbi-line{font-size:.9em;color:#777;line-height:1.5}
@@ -4253,15 +4264,15 @@ function qbInvoiceImageHtml(d,logo){
 .qbi-dl span:nth-child(even){text-align:right;font-weight:500}
 .qbi-items{width:100%;border-collapse:collapse}
 .qbi-items thead tr{background:#1A1A2E}
-.qbi-items th{background:#1A1A2E;color:#BBB;font-size:.72em;font-weight:500;letter-spacing:.16em;text-transform:uppercase;text-align:left;padding:.65em .8em}
-.qbi-items td{padding:.45em .8em;font-size:.95em;border-bottom:1px solid #E0DDD6;vertical-align:middle}
+.qbi-items th{background:#1A1A2E;color:#BBB;font-size:.72em;font-weight:500;letter-spacing:.16em;text-transform:uppercase;text-align:left;padding:.55em .8em}
+.qbi-items td{padding:.32em .8em;font-size:1em;border-bottom:1px solid #E0DDD6;vertical-align:middle}
 .qbi-items tbody tr:nth-child(even) td{background:#F8F6F1}
 .qbi-items .qbi-r{text-align:right}
-.qbi-iname{font-family:'Cormorant Garamond',Georgia,serif;font-size:1.2em;line-height:1.15}
-.qbi-isub{font-size:.78em;color:#999;line-height:1.3;margin-top:.15em}
+.qbi-iname{font-family:'Cormorant Garamond',Georgia,serif;font-size:1.3em;font-weight:600;line-height:1.1}
+.qbi-isub{font-size:.85em;color:#777;line-height:1.2;margin-top:.1em}
 .qbi-amt{font-weight:600}
 .qbi-empty{text-align:center;color:#999;padding:1.2em}
-.qbi-bottom{display:flex;justify-content:space-between;align-items:flex-start;gap:2em;margin-top:.9em}
+.qbi-bottom{display:flex;justify-content:space-between;align-items:flex-start;gap:2em;margin-top:.7em}
 .qbi-inc{flex:1;font-size:.88em;color:#777}
 .qbi-inc-h{font-size:.82em;letter-spacing:.2em;text-transform:uppercase;color:#E94560;margin-bottom:.3em}
 .qbi-inc-l{line-height:1.55}
@@ -4273,13 +4284,13 @@ function qbInvoiceImageHtml(d,logo){
 .qbi-dep{display:flex;justify-content:space-between;align-items:center;background:#FFF6F0;border-left:3px solid #E94560;padding:.55em .9em;font-size:.9em}
 .qbi-dep span:first-child{color:#E94560;letter-spacing:.1em;text-transform:uppercase;font-size:.9em}
 .qbi-dep span:last-child{font-family:'Cormorant Garamond',Georgia,serif;font-size:1.35em;font-weight:600;color:#E94560}
-.qbi-sigs{display:grid;grid-template-columns:1fr 1fr;gap:3em;margin-top:auto;padding:2.2em 0 .9em}
+.qbi-sigs{display:grid;grid-template-columns:1fr 1fr;gap:3em;margin-top:auto;padding:1.9em 0 .8em}
 .qbi-sig{border-top:1px solid #1A1A2E;padding-top:.35em;font-size:.78em;color:#999;letter-spacing:.08em}
-.qbi-foot{background:#1A1A2E;padding:.85em 2.6em;font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;color:#BBB;font-size:1em}
+.qbi-foot{background:#1A1A2E;padding:.7em 2.6em;font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;color:#BBB;font-size:1em}
 </style>
 <div class="qbi" style="--k:1">
   <div class="qbi-head">${brand}
-    <div class="qbi-meta"><div class="qbi-inv">Invoice</div><div class="qbi-no">${esc(d.number)}</div>${d.status?`<div class="qbi-status">${esc(d.status)}</div>`:''}</div>
+    <div class="qbi-meta"><div class="qbi-inv">Invoice</div><div class="qbi-nr"><span class="qbi-no">${esc(d.number)}</span>${d.status?`<span class="qbi-status">${esc(d.status)}</span>`:''}</div></div>
   </div>
   <div class="qbi-stripe"></div>
   <div class="qbi-body">
@@ -4322,17 +4333,18 @@ async function qbBuildInvoiceImage(){
       await document.fonts.ready;
     }catch(e){}
     if(logo){ const im=el.querySelector('img'); if(im&&!im.complete) await new Promise(r=>{im.onload=im.onerror=r;}); }
-    // Half of A4 = 210 x 148.5 mm = 794 x 561 px. Shrink text a little at a time until it fits.
-    const H=561; let k=1, note='';
-    el.style.setProperty('--k',k);
-    while(el.offsetHeight>H && k>0.56){ k=Math.round((k-0.04)*100)/100; el.style.setProperty('--k',k); }
+    // Default size is half of A4 (210 x 148.5 mm = 794 x 561 px). Text is NEVER
+    // shrunk: if the items need more room, the image simply gets taller.
+    const H=561; let note='';
+    el.style.setProperty('--k',1);
+    const natural=el.offsetHeight;
     let outH=H;
-    if(el.offsetHeight>H){
-      outH=el.offsetHeight;   // never cut off rows: keep everything, it will be scaled down when printed
-      note='There are many line items, so this image is taller than half a page and will print smaller. Remove some rows for a larger print.';
+    if(natural>H){
+      outH=natural;
+      const mm=Math.round(natural/794*210);
+      note='There are many items, so the invoice was made taller ('+mm+' mm) instead of shrinking the text.';
     } else {
       el.style.height=H+'px';
-      if(k<0.85) note='Text was reduced so every line item fits on half of the page.';
     }
     const canvas=await html2canvas(el,{scale:3,backgroundColor:'#ffffff',useCORS:true,logging:false,width:794,height:outH,windowWidth:794});
     const safe=s=>(s||'').replace(/[^\w\-]+/g,'_').replace(/^_+|_+$/g,'');
@@ -4368,9 +4380,34 @@ function qbDownloadInvoiceImage(){
   document.body.appendChild(a); a.click(); a.remove();
 }
 
-// Prints the image on the TOP HALF of an A4 sheet (cut along the dashed line).
-function qbPrintInvoiceImage(){
+// Prints the image at the top of an A4 sheet. A normal invoice uses the top half;
+// a longer one simply uses more of the sheet (text stays full size). The dashed line
+// shows where to cut. Only an invoice taller than a full A4 page continues on page 2.
+function qbLoadImage(src){ return new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>res(im); im.onerror=rej; im.src=src; }); }
+
+async function qbPrintInvoiceImage(){
   if(!qbInvImageData) return;
+  const img=await qbLoadImage(qbInvImageData);
+  const sc=img.naturalWidth/794;              // image pixels per layout pixel
+  const totalH=img.naturalHeight/sc;          // layout px (794 px = 210 mm)
+  const PAGE_H=1139;                          // layout px that fit one A4 page at 200 mm wide
+  const mmPerPx=200/794;
+  let sheets=[];
+  if(totalH<=PAGE_H+2){
+    sheets.push({src:qbInvImageData, mm:totalH*mmPerPx});
+  } else {
+    for(let y=0;y<totalH;y+=PAGE_H){
+      const h=Math.min(PAGE_H,totalH-y);
+      const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=Math.round(h*sc);
+      c.getContext('2d').drawImage(img,0,Math.round(y*sc),img.naturalWidth,c.height,0,0,c.width,c.height);
+      sheets.push({src:c.toDataURL('image/png'), mm:h*mmPerPx, multi:true});
+    }
+  }
+  const body=sheets.map((sh,n)=>{
+    const cutTop=Math.max(148.5, sh.mm+10);
+    const cut=(!sh.multi && cutTop<290)?`<div class="cut" style="top:${cutTop.toFixed(1)}mm"></div>`:'';
+    return `<div class="sheet"><img src="${sh.src}">${cut}</div>`;
+  }).join('');
   const fr=document.createElement('iframe');
   fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';
   document.body.appendChild(fr);
@@ -4379,14 +4416,15 @@ function qbPrintInvoiceImage(){
   doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(qbInvImageName)}</title><style>
     @page{size:A4 portrait;margin:0}
     html,body{margin:0;padding:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    .half{box-sizing:border-box;width:210mm;height:148.5mm;padding:5mm;overflow:hidden}
-    .half img{display:block;width:100%;height:100%;object-fit:contain;object-position:top center}
-    .cut{position:absolute;left:0;top:148.5mm;width:210mm;border-top:0.3mm dashed #aaa}
-  </style></head><body><div class="half"><img id="i" src="${qbInvImageData}"></div><div class="cut"></div></body></html>`);
+    .sheet{position:relative;box-sizing:border-box;width:210mm;height:296mm;padding:5mm;overflow:hidden;page-break-after:always}
+    .sheet:last-child{page-break-after:auto}
+    .sheet img{display:block;width:200mm;height:auto}
+    .cut{position:absolute;left:0;width:210mm;border-top:0.3mm dashed #aaa}
+  </style></head><body>${body}</body></html>`);
   doc.close();
-  const img=doc.getElementById('i');
-  const go=()=>{ try{ fr.contentWindow.focus(); fr.contentWindow.print(); }finally{ setTimeout(()=>fr.remove(),3000); } };
-  if(img.complete) go(); else { img.onload=go; img.onerror=()=>fr.remove(); }
+  const imgs=[...doc.images];
+  await Promise.all(imgs.map(i=>i.complete?1:new Promise(r=>{i.onload=i.onerror=r;})));
+  try{ fr.contentWindow.focus(); fr.contentWindow.print(); } finally { setTimeout(()=>fr.remove(),3000); }
 }
 
 function qbPrintTab(tab){
